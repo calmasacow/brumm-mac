@@ -55,9 +55,12 @@ pub fn send(text: &str, version: &str, face: &str, agent: bool) -> Result<String
         &title(version, chrono::Local::now()),
         &body(text, version, face),
     );
-    if !spawn("xdg-open", &[&url]) {
-        return Err(err("could not open the browser (xdg-open)"));
-    }
+    let mut child = crate::launch::browser(&url)
+        .spawn()
+        .map_err(|e| err(format!("could not open the browser: {e}")))?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
     Ok("browser".into())
 }
 

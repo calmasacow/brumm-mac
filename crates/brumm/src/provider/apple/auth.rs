@@ -138,13 +138,8 @@ pub async fn run(report: crate::provider::session::AuthReporter) -> Result<()> {
         },
     ));
     status("opening Apple Music sign-in in your browser…");
-    if std::process::Command::new("xdg-open")
-        .arg(&url)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .is_err()
-    {
+    #[cfg(not(test))]
+    if crate::launch::browser(&url).spawn().is_err() {
         status(&format!("open {url} to sign in"));
     }
     // Own the listener in this future. Dropping a cancelled login releases
@@ -230,6 +225,9 @@ mod tests {
         assert_eq!(prompt.kind, "browser");
         assert!(prompt.code.is_none());
         let url = url::Url::parse(&prompt.url).unwrap();
+        let page = reqwest::get(url.clone()).await.unwrap();
+        assert!(page.status().is_success());
+        assert!(page.text().await.unwrap().contains("Continue with Apple"));
         let address = format!("127.0.0.1:{}", url.port().unwrap());
         task.abort();
         assert!(task.await.unwrap_err().is_cancelled());

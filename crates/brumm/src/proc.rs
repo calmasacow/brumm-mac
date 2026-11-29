@@ -7,15 +7,17 @@ use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command};
-use std::sync::OnceLock;
-use std::sync::mpsc;
+#[cfg(target_os = "linux")]
+use std::sync::{OnceLock, mpsc};
 
+#[cfg(target_os = "linux")]
 type Job = Box<dyn FnOnce() + Send>;
 
 /// The thread every child that must die with brumm is started from.
 /// PR_SET_PDEATHSIG fires when the thread that forked the child ends, not
 /// the process; this thread lives as long as brumm does, so the signal
 /// comes exactly when brumm goes.
+#[cfg(target_os = "linux")]
 fn spawner() -> &'static mpsc::Sender<Job> {
     static SPAWNER: OnceLock<mpsc::Sender<Job>> = OnceLock::new();
     SPAWNER.get_or_init(|| {
@@ -45,11 +47,12 @@ fn high(fd: OwnedFd) -> io::Result<OwnedFd> {
     Ok(unsafe { OwnedFd::from_raw_fd(n) })
 }
 
-/// Starts cmd with `fd3` and `fd4` as its descriptors 3 and 4, killed with
-/// SIGKILL when brumm dies (however it dies). The descriptors are closed
-/// here once the child has its copies.
+/// Starts Chrome with its DevTools pipe on descriptors 3 and 4.
+/// Linux also ties the child to the daemon with a parent-death signal.
+/// On macOS Chrome shuts down when the daemon's end of the pipe closes.
 pub fn spawn_tied(mut cmd: Command, fd3: OwnedFd, fd4: OwnedFd) -> io::Result<Child> {
     let (fd3, fd4) = (high(fd3)?, high(fd4)?);
+    #[cfg(target_os = "linux")]
     let parent = std::process::id() as libc::pid_t;
     let (a, b): (RawFd, RawFd) = (fd3.as_raw_fd(), fd4.as_raw_fd());
     // SAFETY: the closure runs in the forked child before exec and calls
@@ -61,33 +64,41 @@ pub fn spawn_tied(mut cmd: Command, fd3: OwnedFd, fd4: OwnedFd) -> io::Result<Ch
             if libc::dup2(a, 3) < 0 || libc::dup2(b, 4) < 0 {
                 return Err(io::Error::last_os_error());
             }
-            if libc::prctl(
-                libc::PR_SET_PDEATHSIG,
-                libc::SIGKILL as libc::c_ulong,
-                0,
-                0,
-                0,
-            ) < 0
+            #[cfg(target_os = "linux")]
             {
-                return Err(io::Error::last_os_error());
-            }
-            // brumm died between fork and prctl: the signal will never come.
-            if libc::getppid() != parent {
-                libc::_exit(1);
+                if libc::prctl(
+                    libc::PR_SET_PDEATHSIG,
+                    libc::SIGKILL as libc::c_ulong,
+                    0,
+                    0,
+                    0,
+                ) < 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+                // brumm died between fork and prctl: the signal will never come.
+                if libc::getppid() != parent {
+                    libc::_exit(1);
+                }
             }
             Ok(())
         });
     }
-    let (tx, rx) = mpsc::channel();
-    spawner()
-        .send(Box::new(move || {
-            let r = cmd.spawn();
-            drop((fd3, fd4));
-            let _ = tx.send(r);
-        }))
-        .map_err(|_| io::Error::other("spawner thread is gone"))?;
-    rx.recv()
-        .map_err(|_| io::Error::other("spawner thread is gone"))?
+    #[cfg(target_os = "linux")]
+    {
+        let (tx, rx) = mpsc::channel();
+        spawner()
+            .send(Box::new(move || {
+                let r = cmd.spawn();
+                drop((fd3, fd4));
+                let _ = tx.send(r);
+            }))
+            .map_err(|_| io::Error::other("spawner thread is gone"))?;
+        rx.recv()
+            .map_err(|_| io::Error::other("spawner thread is gone"))?
+    }
+    #[cfg(not(target_os = "linux"))]
+    cmd.spawn()
 }
 
 /// Starts cmd in a session of its own, so it outlives brumm.
@@ -138,6 +149,7 @@ mod tests {
         assert!(child.wait().unwrap().success());
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn tied_children_die_with_their_parent() {
         // A middle process starts a tied sleeper and exits; the sleeper

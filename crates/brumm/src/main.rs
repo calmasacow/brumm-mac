@@ -13,6 +13,7 @@
 //! ```
 
 mod art;
+#[cfg_attr(target_os = "macos", path = "chrome/macos.rs")]
 mod chrome;
 mod config;
 mod daemon;
@@ -23,6 +24,7 @@ mod httpd;
 mod ipc;
 mod launch;
 mod login;
+#[cfg(target_os = "linux")]
 mod mpris;
 mod music;
 mod proc;
@@ -70,8 +72,16 @@ fn main() {
                 launch::open(launch::TUI)
             }
         }
-        "daemon" => runtime(4).block_on(daemon::run(VERSION)),
+        "daemon" => {
+            // Protect the socket as soon as bind creates it. Set the umask
+            // before starting the daemon's threads and keep it for its lifetime.
+            unsafe { libc::umask(0o077) };
+            runtime(4).block_on(daemon::run(VERSION))
+        }
         "login" => login(),
+        "setup" if cfg!(target_os = "macos") => Err(err(
+            "Build brumm for macOS with cargo build --release --locked -p brumm",
+        )),
         "setup" => {
             let from = arg(2).unwrap_or(".");
             update::install(Path::new(from))
@@ -143,6 +153,9 @@ fn login() -> Result<()> {
 }
 
 fn self_update() -> Result<()> {
+    if cfg!(target_os = "macos") {
+        return Err(err("Update brumm for macOS by rebuilding it from source"));
+    }
     if !update::managed(VERSION) {
         return Err(err(format!(
             "this brumm ({VERSION}) was not installed from a release; use packaging/update in the source checkout"

@@ -76,7 +76,7 @@ fn desktop_path() -> PathBuf {
 /// Whether this binary is the installed one, the only kind that updates
 /// itself (a dev build or a copy elsewhere never does).
 pub fn managed(version: &str) -> bool {
-    if version == "dev" || !version.starts_with('v') {
+    if cfg!(target_os = "macos") || version == "dev" || !version.starts_with('v') {
         return false;
     }
     let Ok(me) = crate::launch::executable() else {

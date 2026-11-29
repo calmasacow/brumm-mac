@@ -2556,7 +2556,7 @@ impl Model {
                 });
             }
             "Q" | "ctrl+c" | "ctrl+q" => self.quit(), // close the window; the music plays on
-            "L" => self.sign_in(),
+            "L" => self.reopen_sign_in(),
             "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" => {
                 self.switch_to(k.as_bytes()[0] as usize - b'1' as usize)
             }
@@ -3043,6 +3043,30 @@ impl Model {
         self.ask(Request::new(ipc::CMD_LOGIN), |reply| {
             reply.err().map(Msg::Err)
         });
+    }
+
+    fn reopen_sign_in(&mut self) {
+        let url = self.state.auth.as_ref().and_then(|prompt| {
+            if prompt.expires_at <= chrono::Utc::now().timestamp() {
+                return None;
+            }
+            url::Url::parse(&prompt.url)
+                .ok()
+                .filter(|url| match url.scheme() {
+                    "https" => url.host_str().is_some(),
+                    "http" => url.host_str() == Some("127.0.0.1"),
+                    _ => false,
+                })
+        });
+        let Some(url) = url else {
+            return self.sign_in();
+        };
+        self.cmds.push(Cmd::Blocking(Box::new(move || {
+            match launch::browser(url.as_str()).status() {
+                Ok(s) if s.success() => None,
+                _ => Some(Msg::Err("Could not open the sign-in page".into())),
+            }
+        })));
     }
 
     /// Opens the sign-in page by itself the first time brumm finds it is

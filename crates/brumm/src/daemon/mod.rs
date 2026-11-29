@@ -14,8 +14,10 @@ mod selfupdate;
 mod session;
 
 use std::collections::HashMap;
+#[cfg(target_os = "linux")]
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncWriteExt, BufReader};
@@ -28,12 +30,14 @@ use crate::config::{self, Config, Options};
 use crate::engine::{self, CdpError, Engine};
 use crate::error::{Error, Result, err};
 use crate::ipc::{self, Message, Player, Request, State};
+#[cfg(target_os = "linux")]
+use crate::mpris;
 use crate::music::{
     ExplorePage, Item, KIND_ALBUM, KIND_ARTIST, KIND_PLAYLIST, KIND_SHELF, KIND_STATION, KIND_TERM,
     Shelf,
 };
 use crate::provider::Api;
-use crate::{chrome, launch, mpris};
+use crate::{chrome, launch};
 
 use library::Library;
 use resume::Resume;
@@ -162,6 +166,7 @@ struct Inner {
 
 pub struct Daemon {
     version: String,
+    #[cfg(target_os = "linux")]
     mpris: OnceLock<mpris::Server>,
     session: session::SessionGate,
     inner: Mutex<Inner>,
@@ -208,6 +213,7 @@ pub async fn run(version: &str) -> Result<()> {
         },
         if authenticated { Resume::load() } else { None },
     ));
+    #[cfg(target_os = "linux")]
     match mpris::Server::start(Arc::downgrade(&d)).await {
         Ok(m) => {
             let _ = d.mpris.set(m);
@@ -237,6 +243,7 @@ pub async fn run(version: &str) -> Result<()> {
     if let Some(e) = eng {
         e.close().await;
     }
+    #[cfg(target_os = "linux")]
     if let Some(m) = d.mpris.get() {
         m.close().await;
     }
@@ -274,7 +281,10 @@ async fn listen() -> Result<UnixListener> {
     }
     let _ = std::fs::remove_file(&path);
     let ln = UnixListener::bind(&path)?;
-    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    if let Err(e) = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)) {
+        let _ = std::fs::remove_file(&path);
+        return Err(e.into());
+    }
     Ok(ln)
 }
 
@@ -298,6 +308,7 @@ impl Daemon {
     fn new(version: &str, lib: Library, resume: Option<Resume>) -> Daemon {
         Daemon {
             version: version.to_string(),
+            #[cfg(target_os = "linux")]
             mpris: OnceLock::new(),
             session: session::SessionGate::default(),
             inner: Mutex::new(Inner {
@@ -783,6 +794,7 @@ impl Daemon {
         if started {
             self.poke(); // the spectrum loop starts
         }
+        #[cfg(target_os = "linux")]
         if let Some(m) = self.mpris.get() {
             m.update(&es).await;
         }
@@ -1710,6 +1722,7 @@ impl Daemon {
 
     // What MPRIS asks of the player.
 
+    #[cfg(target_os = "linux")]
     pub async fn play(self: &Arc<Self>) {
         let seq = self.cancel_play_check();
         let Some(eng) = self.engine() else {
@@ -1723,6 +1736,7 @@ impl Daemon {
         tokio::spawn(self.clone().verify_playback(eng, seq));
     }
 
+    #[cfg(target_os = "linux")]
     pub async fn pause(self: &Arc<Self>) {
         self.cancel_play_check();
         if let Some(e) = self.engine() {
@@ -1731,6 +1745,7 @@ impl Daemon {
         }
     }
 
+    #[cfg(target_os = "linux")]
     pub async fn toggle(self: &Arc<Self>) {
         let Some(eng) = self.engine() else {
             self.wake(true).await;
@@ -1740,6 +1755,7 @@ impl Daemon {
         let _ = self.toggle_playback(&eng).await;
     }
 
+    #[cfg(target_os = "linux")]
     pub async fn next(self: &Arc<Self>) {
         self.cancel_play_check();
         match self.engine() {
@@ -1753,6 +1769,7 @@ impl Daemon {
         }
     }
 
+    #[cfg(target_os = "linux")]
     pub async fn prev(self: &Arc<Self>) {
         self.cancel_play_check();
         match self.engine() {
@@ -1766,6 +1783,7 @@ impl Daemon {
         }
     }
 
+    #[cfg(target_os = "linux")]
     pub async fn seek(&self, sec: f64) {
         if let Some(e) = self.engine() {
             self.mark_active();
@@ -1773,6 +1791,7 @@ impl Daemon {
         }
     }
 
+    #[cfg(target_os = "linux")]
     pub async fn set_volume(&self, v: f64) {
         if let Some(e) = self.engine() {
             self.mark_active();
@@ -1780,6 +1799,7 @@ impl Daemon {
         }
     }
 
+    #[cfg(target_os = "linux")]
     pub async fn set_shuffle(&self, on: bool) {
         if let Some(e) = self.engine() {
             self.mark_active();
@@ -1787,6 +1807,7 @@ impl Daemon {
         }
     }
 
+    #[cfg(target_os = "linux")]
     pub async fn set_repeat(&self, mode: i64) {
         if let Some(e) = self.engine() {
             self.mark_active();
@@ -1796,12 +1817,14 @@ impl Daemon {
 
     /// Brings the player to the front — the window or the terminal player,
     /// as the options pick — opening it if none is running.
+    #[cfg(target_os = "linux")]
     pub fn raise(&self) {
         if let Err(e) = launch::open("") {
             eprintln!("raise: {e}");
         }
     }
 
+    #[cfg(target_os = "linux")]
     fn mark_active(&self) {
         self.lock().active = Some(Instant::now());
     }

@@ -122,6 +122,9 @@ fn daemon_answers_without_credentials_and_quits() {
             .unwrap(),
     );
     wait_for(&sock);
+    let mut c = Conn::open(&sock);
+    // A reply means the daemon has finished setting up the socket.
+    assert!(c.ask(json!({"cmd": "provider"}))["provider"].is_object());
     assert_eq!(
         std::fs::metadata(e.root.join("run"))
             .unwrap()
@@ -151,7 +154,6 @@ fn daemon_answers_without_credentials_and_quits() {
     assert!(!second.status.success());
     assert!(String::from_utf8_lossy(&second.stderr).contains("already running"));
 
-    let mut c = Conn::open(&sock);
     let unsupported = c.ask(json!({"cmd":"provider","protocolVersion":99}));
     assert!(
         unsupported["error"]
