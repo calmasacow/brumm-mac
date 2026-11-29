@@ -13,6 +13,23 @@
 
 ## Install
 
+### macOS terminal player
+
+Install Rust and Google Chrome, then run from this checkout:
+
+```sh
+cargo build --release --locked -p brumm
+./target/release/brumm --tui
+```
+
+The player starts its daemon on demand. Chrome runs playback in a separate
+profile. Sign in from Music Services with <kbd>Ctrl</kbd>+<kbd>O</kbd>.
+Apple Music source builds need a MusicKit developer token. Set
+`BRUMM_EMBED_DEV_TOKEN` at build time or put `developer_token` in
+`~/Library/Application Support/brumm/config.json`.
+
+### Linux
+
 ```sh
 curl -fsSL https://github.com/chriopter/brumm/releases/latest/download/install.sh | bash
 ```

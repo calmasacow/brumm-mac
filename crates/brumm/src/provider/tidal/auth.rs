@@ -187,11 +187,7 @@ pub async fn run(report: crate::provider::session::AuthReporter) -> Result<()> {
                     expires_at: prompt.expires_at,
                 },
             ));
-            let _ = std::process::Command::new("xdg-open")
-                .arg(&prompt.url)
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn();
+            let _ = crate::launch::browser(&prompt.url).spawn();
         },
     )
     .await

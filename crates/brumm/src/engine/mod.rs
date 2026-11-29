@@ -277,8 +277,7 @@ async fn serve_page(
 }
 
 impl Engine {
-    /// Launches Chrome on the playback page. Chrome dies with the daemon
-    /// (PR_SET_PDEATHSIG), so a killed daemon leaves no orphaned browser.
+    /// Launches Chrome on the playback page with a private DevTools pipe.
     pub async fn start(page: crate::provider::session::PlaybackPage) -> Result<Arc<Engine>> {
         let resources = page.resources;
         let raw_html = page.html;
@@ -327,6 +326,7 @@ impl Engine {
                 "about:blank",
             ])
             .stdin(std::process::Stdio::null());
+        #[cfg(target_os = "linux")]
         if let Some(runtime) = std::env::var_os("BRUMM_DESKTOP_RUNTIME").filter(|r| !r.is_empty()) {
             let runtime = PathBuf::from(runtime);
             if std::env::var_os("PULSE_SERVER").is_none_or(|v| v.is_empty()) {
@@ -666,9 +666,11 @@ impl Engine {
     pub async fn toggle(&self) -> Result<()> {
         self.call("brumm.toggle()").await
     }
+    #[cfg(target_os = "linux")]
     pub async fn play(&self) -> Result<()> {
         self.call("brumm.play()").await
     }
+    #[cfg(target_os = "linux")]
     pub async fn pause(&self) -> Result<()> {
         self.call("brumm.pause()").await
     }
@@ -748,6 +750,61 @@ impl Drop for Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    #[ignore = "requires Google Chrome in Applications and a macOS desktop session"]
+    async fn macos_chrome_audio_widevine_and_pipe_shutdown() {
+        chrome::ensure(|_| {}).await.unwrap();
+        let engine = Engine::start(crate::provider::session::PlaybackPage {
+            html: "<!doctype html><title>brumm audio test</title>".into(),
+            refresh: None,
+            resources: Default::default(),
+        })
+        .await
+        .unwrap();
+        let result = engine
+            .eval_wait(
+                r#"(async () => {
+                    const drm = await navigator.requestMediaKeySystemAccess("com.widevine.alpha", [{
+                        initDataTypes: ["cenc"],
+                        audioCapabilities: [{contentType: 'audio/mp4; codecs="mp4a.40.2"'}]
+                    }]);
+                    await drm.createMediaKeys();
+                    const audio = new AudioContext();
+                    const oscillator = audio.createOscillator();
+                    const analyser = audio.createAnalyser();
+                    const output = audio.createGain();
+                    output.gain.value = 0.01;
+                    oscillator.connect(analyser).connect(output).connect(audio.destination);
+                    oscillator.start();
+                    await audio.resume();
+                    await new Promise(resolve => setTimeout(resolve, 300));
+                    const samples = new Float32Array(analyser.fftSize);
+                    analyser.getFloatTimeDomainData(samples);
+                    await audio.close();
+                    return samples.some(x => Math.abs(x) > 0.1);
+                })()"#,
+                Duration::from_secs(30),
+                true,
+            )
+            .await;
+        let (profile, pid, mut exited) =
+            (engine.profile.clone(), engine.pid, engine.exited.clone());
+        // The daemon dropping its end of the DevTools pipe must end Chrome.
+        drop(engine);
+        let stopped =
+            tokio::time::timeout(Duration::from_secs(10), exited.wait_for(|exited| *exited))
+                .await
+                .is_ok();
+        if !stopped {
+            proc::kill(pid);
+            let _ = exited.wait_for(|exited| *exited).await;
+        }
+        std::fs::remove_dir_all(profile).unwrap();
+        assert!(stopped, "Chrome survived the loss of its DevTools pipe");
+        assert_eq!(result.unwrap(), true);
+    }
 
     /// Every brumm.<name>(…) the engine calls exists on the playback page:
     /// a missing one fails silently in Chrome.

@@ -51,11 +51,21 @@ fn xdg(var: &str, fallback: &str) -> PathBuf {
 }
 
 pub fn dir() -> PathBuf {
-    xdg("XDG_CONFIG_HOME", ".config").join("brumm")
+    let fallback = if cfg!(target_os = "macos") {
+        "Library/Application Support"
+    } else {
+        ".config"
+    };
+    xdg("XDG_CONFIG_HOME", fallback).join("brumm")
 }
 
 pub fn cache_dir() -> PathBuf {
-    xdg("XDG_CACHE_HOME", ".cache").join("brumm")
+    let fallback = if cfg!(target_os = "macos") {
+        "Library/Caches"
+    } else {
+        ".cache"
+    };
+    xdg("XDG_CACHE_HOME", fallback).join("brumm")
 }
 
 /// Account-derived browse and resume data is isolated from the selected service.

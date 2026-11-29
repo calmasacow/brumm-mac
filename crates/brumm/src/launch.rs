@@ -44,7 +44,8 @@ pub fn executable() -> std::io::Result<PathBuf> {
 /// timestamps are build times, so comparing modification dates fails; the
 /// inode tells.
 pub fn binary_updated() -> bool {
-    executable().is_ok_and(|p| replaced(Path::new("/proc/self/exe"), &p))
+    cfg!(target_os = "linux")
+        && executable().is_ok_and(|p| replaced(Path::new("/proc/self/exe"), &p))
 }
 
 fn replaced(running: &Path, installed: &Path) -> bool {
@@ -65,6 +66,20 @@ pub fn gui_path() -> Result<PathBuf> {
     which(GUI_NAME).ok_or_else(|| {
         err("brumm's window (brumm-gui) is not installed: brumm update brings it; from source, dev/setup builds it (needs qt6-declarative)")
     })
+}
+
+/// Open provider sign-in and links with the system's default browser.
+pub fn browser(url: &str) -> Command {
+    let mut cmd = Command::new(if cfg!(target_os = "macos") {
+        "/usr/bin/open"
+    } else {
+        "xdg-open"
+    });
+    cmd.arg(url)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    cmd
 }
 
 /// Starts the player as ui in a process of its own, apart from this one:
@@ -133,6 +148,12 @@ pub async fn connect() -> Result<(Client, tokio::sync::mpsc::Receiver<Message>)>
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    if cfg!(target_os = "macos") {
+        return Err(err(format!(
+            "the brumm daemon did not start; see {}",
+            config::cache_dir().join("daemon.log").display()
+        )));
+    }
     Err(err(
         "the brumm daemon did not start; see `journalctl --user -u brumm`",
     ))
@@ -141,12 +162,15 @@ pub async fn connect() -> Result<(Client, tokio::sync::mpsc::Receiver<Message>)>
 /// Prefers the systemd user unit, so the daemon is supervised and logs to
 /// the journal; without it, it starts a detached daemon.
 async fn start_daemon() -> Result<()> {
-    let unit = tokio::process::Command::new("systemctl")
-        .args(["--user", "start", "brumm.service"])
-        .status()
-        .await;
-    if unit.is_ok_and(|s| s.success()) {
-        return Ok(());
+    #[cfg(target_os = "linux")]
+    {
+        let unit = tokio::process::Command::new("systemctl")
+            .args(["--user", "start", "brumm.service"])
+            .status()
+            .await;
+        if unit.is_ok_and(|s| s.success()) {
+            return Ok(());
+        }
     }
     let mut cmd = Command::new(std::env::current_exe()?);
     cmd.arg("daemon");

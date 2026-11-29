@@ -181,6 +181,7 @@ impl Daemon {
         if let Some(e) = eng {
             e.close().await;
         }
+        #[cfg(target_os = "linux")]
         if let Some(m) = self.mpris.get() {
             m.close().await;
         }
