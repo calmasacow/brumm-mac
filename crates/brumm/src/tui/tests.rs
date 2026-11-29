@@ -1535,6 +1535,23 @@ fn window_key() {
     );
 }
 
+#[test]
+fn sign_in_key_reopens_an_active_browser_prompt() {
+    let Some(_env) = testenv::isolated() else {
+        return;
+    };
+    let mut m = playing(100, 30);
+    m.state.auth = Some(crate::provider::session::AuthPrompt {
+        kind: "browser".into(),
+        url: "http://127.0.0.1:7777/example/".into(),
+        code: None,
+        expires_at: chrono::Utc::now().timestamp() + 60,
+    });
+    m.cmds.clear();
+    m.key("L");
+    assert!(matches!(m.cmds.as_slice(), [Cmd::Blocking(_)]));
+}
+
 /// ! opens the feedback box; what is typed shows; esc closes it.
 #[test]
 fn feedback_box() {

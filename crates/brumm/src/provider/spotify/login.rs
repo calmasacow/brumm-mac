@@ -550,6 +550,12 @@ mod lifecycle_tests {
             _ = tokio::time::sleep(Duration::from_millis(20)) => {},
         }
         let url = url::Url::parse(&prompt.lock().unwrap()).unwrap();
+        let page = tokio::select! {
+            _ = &mut pending => panic!("login completed before serving its page"),
+            page = reqwest::get(url.clone()) => page.unwrap(),
+        };
+        assert!(page.status().is_success());
+        assert!(page.text().await.unwrap().contains("Client ID"));
         let addr = format!("127.0.0.1:{}", url.port().unwrap());
         drop(pending);
         let _listener = TcpListener::bind(addr)

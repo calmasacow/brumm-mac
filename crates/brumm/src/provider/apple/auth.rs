@@ -138,6 +138,7 @@ pub async fn run(report: crate::provider::session::AuthReporter) -> Result<()> {
         },
     ));
     status("opening Apple Music sign-in in your browser…");
+    #[cfg(not(test))]
     if crate::launch::browser(&url).spawn().is_err() {
         status(&format!("open {url} to sign in"));
     }
@@ -224,6 +225,9 @@ mod tests {
         assert_eq!(prompt.kind, "browser");
         assert!(prompt.code.is_none());
         let url = url::Url::parse(&prompt.url).unwrap();
+        let page = reqwest::get(url.clone()).await.unwrap();
+        assert!(page.status().is_success());
+        assert!(page.text().await.unwrap().contains("Continue with Apple"));
         let address = format!("127.0.0.1:{}", url.port().unwrap());
         task.abort();
         assert!(task.await.unwrap_err().is_cancelled());
