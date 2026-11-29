@@ -72,7 +72,12 @@ fn main() {
                 launch::open(launch::TUI)
             }
         }
-        "daemon" => runtime(4).block_on(daemon::run(VERSION)),
+        "daemon" => {
+            // Protect the socket as soon as bind creates it. Set the umask
+            // before starting the daemon's threads and keep it for its lifetime.
+            unsafe { libc::umask(0o077) };
+            runtime(4).block_on(daemon::run(VERSION))
+        }
         "login" => login(),
         "setup" if cfg!(target_os = "macos") => Err(err(
             "Build brumm for macOS with cargo build --release --locked -p brumm",

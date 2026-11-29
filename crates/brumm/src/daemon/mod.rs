@@ -281,7 +281,10 @@ async fn listen() -> Result<UnixListener> {
     }
     let _ = std::fs::remove_file(&path);
     let ln = UnixListener::bind(&path)?;
-    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    if let Err(e) = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)) {
+        let _ = std::fs::remove_file(&path);
+        return Err(e.into());
+    }
     Ok(ln)
 }
 
