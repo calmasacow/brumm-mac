@@ -28,6 +28,8 @@ The terminal player runs in x86-64 Ubuntu under WSL 2. If needed, run
 From the repository directory in PowerShell, install the signed release once:
 
 ```powershell
+wsl -d Ubuntu -u root -- apt-get update
+wsl -d Ubuntu -u root -- apt-get install -y libnss3 libasound2t64 libpulse0
 wsl -d Ubuntu --exec bash packaging/wsl-browser
 wsl -d Ubuntu --exec bash packaging/install
 ```
