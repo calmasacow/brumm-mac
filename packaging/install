@@ -61,7 +61,7 @@ fi
 # Piped into bash, the keys come from
 # the terminal itself.
 brumm="${XDG_BIN_HOME:-$HOME/.local/bin}/brumm"
-if [[ -r /dev/tty && -w /dev/tty ]]; then
+if ( : <>/dev/tty ) 2>/dev/null; then
   # Omarchy's music keys: offered once; `brumm keys off` gives them back.
   if [[ -f ${XDG_CONFIG_HOME:-$HOME/.config}/hypr/bindings.lua ]] &&
     ! grep -q 'hypr.brumm' "${XDG_CONFIG_HOME:-$HOME/.config}/hypr/bindings.lua"; then
