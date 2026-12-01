@@ -2,6 +2,7 @@
 //! Byte cursors keep paging stable while new songs are appended.
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
@@ -12,10 +13,11 @@ pub fn record(dir: &Path, track: &Track) -> Result<()> {
     std::fs::create_dir_all(dir)?;
     let mut data = serde_json::to_vec(track)?;
     data.push(b'\n');
-    OpenOptions::new()
-        .create(true)
+    let mut opts = OpenOptions::new();
+    #[cfg(unix)]
+    opts.mode(0o600);
+    opts.create(true)
         .append(true)
-        .mode(0o600)
         .open(dir.join("history.jsonl"))?
         .write_all(&data)?;
     Ok(())
@@ -117,7 +119,9 @@ mod tests {
                 .0
                 .is_empty()
         );
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
+        #[cfg(unix)]
         assert_eq!(
             std::fs::metadata(dir.join("history.jsonl"))
                 .unwrap()

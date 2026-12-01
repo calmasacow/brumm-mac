@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -38,7 +39,7 @@ pub fn home() -> PathBuf {
     if let Some(root) = std::env::var_os("BRUMM_TEST_HOME") {
         return root.into();
     }
-    std::env::var_os("HOME")
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .map(PathBuf::from)
         .unwrap_or_default()
 }
@@ -51,11 +52,27 @@ fn xdg(var: &str, fallback: &str) -> PathBuf {
 }
 
 pub fn dir() -> PathBuf {
-    xdg("XDG_CONFIG_HOME", ".config").join("brumm")
+    xdg(
+        if cfg!(windows) {
+            "APPDATA"
+        } else {
+            "XDG_CONFIG_HOME"
+        },
+        ".config",
+    )
+    .join("brumm")
 }
 
 pub fn cache_dir() -> PathBuf {
-    xdg("XDG_CACHE_HOME", ".cache").join("brumm")
+    xdg(
+        if cfg!(windows) {
+            "LOCALAPPDATA"
+        } else {
+            "XDG_CACHE_HOME"
+        },
+        ".cache",
+    )
+    .join("brumm")
 }
 
 /// Account-derived browse and resume data is isolated from the selected service.
@@ -123,6 +140,7 @@ pub fn migrate_session_cache() -> Result<()> {
     }
     let target = session_cache_dir_for(&cfg);
     fs::create_dir_all(&target)?;
+    #[cfg(unix)]
     fs::set_permissions(&target, fs::Permissions::from_mode(0o700))?;
     for name in ["library.json", "resume.json"] {
         if let Ok(bytes) = fs::read(cache_dir().join(name))
@@ -151,13 +169,12 @@ pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);
     {
-        let mut f = fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&tmp)?;
+        let mut opts = fs::OpenOptions::new();
+        #[cfg(unix)]
+        opts.mode(0o600);
+        let mut f = opts.write(true).create(true).truncate(true).open(&tmp)?;
         // An older file of that name keeps its mode: make sure.
+        #[cfg(unix)]
         f.set_permissions(fs::Permissions::from_mode(0o600))?;
         f.write_all(data)?;
     }
@@ -228,6 +245,7 @@ impl Config {
         let d = dir();
         fs::create_dir_all(&d)?;
         // Made by something else first, it may be open to others.
+        #[cfg(unix)]
         let _ = fs::set_permissions(&d, fs::Permissions::from_mode(0o700));
         let mut b = serde_json::to_vec_pretty(self)?;
         b.push(b'\n');
@@ -447,6 +465,8 @@ pub(crate) mod testenv {
             .env("PATH", scope.dir.join("bin"))
             .env("XDG_CONFIG_HOME", scope.dir.join("config"))
             .env("XDG_CACHE_HOME", scope.dir.join("cache"))
+            .env("APPDATA", scope.dir.join("config"))
+            .env("LOCALAPPDATA", scope.dir.join("cache"))
             .env("XDG_RUNTIME_DIR", scope.dir.join("run"))
             .env("XDG_DATA_HOME", scope.dir.join("data"))
             .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
@@ -471,6 +491,7 @@ pub(crate) mod testenv {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::MetadataExt;
 
     #[test]
@@ -485,7 +506,9 @@ mod tests {
         };
         c.save().unwrap();
         assert_eq!(Config::load().unwrap(), c);
+        #[cfg(unix)]
         assert_eq!(fs::metadata(config_path()).unwrap().mode() & 0o777, 0o600);
+        #[cfg(unix)]
         assert_eq!(fs::metadata(dir()).unwrap().mode() & 0o777, 0o700);
         let text = fs::read_to_string(config_path()).unwrap();
         assert!(

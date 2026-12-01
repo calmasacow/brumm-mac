@@ -297,12 +297,16 @@ impl Model {
         let link = it.url.clone();
         self.cmds
             .push(super::model::Cmd::Blocking(Box::new(move || {
-                let r = std::process::Command::new("xdg-open")
-                    .arg(&link)
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .status();
+                let r = std::process::Command::new(if cfg!(windows) {
+                    "explorer.exe"
+                } else {
+                    "xdg-open"
+                })
+                .arg(&link)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
                 Some(match r {
                     Ok(s) if s.success() => Msg::Flash("Video opened in browser".into()),
                     Ok(s) => Msg::Err(format!("xdg-open: {s}")),

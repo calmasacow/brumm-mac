@@ -138,12 +138,16 @@ pub async fn run(report: crate::provider::session::AuthReporter) -> Result<()> {
         },
     ));
     status("opening Apple Music sign-in in your browser…");
-    if std::process::Command::new("xdg-open")
-        .arg(&url)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .is_err()
+    if std::process::Command::new(if cfg!(windows) {
+        "explorer.exe"
+    } else {
+        "xdg-open"
+    })
+    .arg(&url)
+    .stdout(std::process::Stdio::null())
+    .stderr(std::process::Stdio::null())
+    .spawn()
+    .is_err()
     {
         status(&format!("open {url} to sign in"));
     }

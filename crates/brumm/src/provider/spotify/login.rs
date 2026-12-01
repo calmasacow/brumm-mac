@@ -330,12 +330,16 @@ pub(super) async fn run(report: AuthReporter) -> Result<()> {
         expires_at: chrono::Utc::now().timestamp() + WAIT.as_secs() as i64,
     }));
     #[cfg(not(test))]
-    if std::process::Command::new("xdg-open")
-        .arg(&url)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .is_err()
+    if std::process::Command::new(if cfg!(windows) {
+        "explorer.exe"
+    } else {
+        "xdg-open"
+    })
+    .arg(&url)
+    .stdout(std::process::Stdio::null())
+    .stderr(std::process::Stdio::null())
+    .spawn()
+    .is_err()
     {
         status(&format!("open {url} to sign in"));
     }

@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 //! The built program end to end: `brumm daemon` in a private environment
 //! (no credentials, no session bus, no Omarchy, no network), spoken to
 //! over its socket as the players and the window speak to it.

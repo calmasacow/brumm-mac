@@ -21,6 +21,19 @@ Music-video previews need Qt 6 Multimedia. The installer adds
 `qt6-multimedia` on Omarchy and Arch Linux; install your distribution's
 Qt 6 Multimedia QML package on other Linux systems.
 
+### Native Windows terminal player
+
+From PowerShell with the Rust MSVC toolchain and Google Chrome installed:
+
+```powershell
+# For Apple Music, set BRUMM_EMBED_DEV_TOKEN to a valid MusicKit developer token before building.
+cargo build --release --locked -p brumm
+.\target\release\brumm.exe --tui
+```
+
+Choose a music service in the player. Apple Music sign-in opens your
+Windows browser. The Qt GUI and automatic updates are currently Linux-only.
+
 | TUI | GUI |
 |:---:|:---:|
 | ![brumm in the terminal](assets/tui.webp) | ![brumm as a window](assets/gui.webp) |

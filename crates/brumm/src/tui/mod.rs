@@ -36,6 +36,7 @@ mod viz;
 mod tests;
 
 use std::io::{self, Write};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -82,6 +83,7 @@ pub fn run(rt: &tokio::runtime::Runtime) -> Result<()> {
         })??;
     let (tx, rx) = mpsc::channel::<Msg>();
     forward_events(rt, events, tx.clone());
+    #[cfg(unix)]
     for sig in [
         tokio::signal::unix::SignalKind::terminate(),
         tokio::signal::unix::SignalKind::hangup(),
@@ -118,6 +120,7 @@ pub fn run(rt: &tokio::runtime::Runtime) -> Result<()> {
     let _ = out.flush();
     drop(screen);
     r?;
+    #[cfg(unix)]
     if m.reexec {
         // The binary changed under us (an update): continue in the new one.
         let self_path = launch::executable()?;
@@ -395,6 +398,11 @@ pub(crate) fn mouse(ms: MouseEvent) -> Option<Mouse> {
 /// A terminal cell's height divided by its width in pixels, so the cover
 /// can be drawn square. Terminals that do not report pixel sizes get the
 /// common 2:1.
+#[cfg(windows)]
+pub fn cell_aspect() -> f64 {
+    2.0
+}
+#[cfg(unix)]
 pub fn cell_aspect() -> f64 {
     // SAFETY: TIOCGWINSZ fills the winsize it is given and nothing else.
     let mut ws: libc::winsize = unsafe { std::mem::zeroed() };
@@ -476,6 +484,11 @@ fn restore(keyboard: bool) {
 /// Asks the terminal for its background color and whether it speaks the
 /// kitty keyboard protocol, before anything else reads its input: the
 /// primary device attributes, which every terminal answers, end the wait.
+#[cfg(windows)]
+fn probe() -> (Option<[u8; 3]>, bool) {
+    (None, false)
+}
+#[cfg(unix)]
 fn probe() -> (Option<[u8; 3]>, bool) {
     let mut out = io::stdout();
     if out

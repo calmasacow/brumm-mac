@@ -2,6 +2,7 @@
 //! to brumm (gui/ in the source), talking to the same daemon as the
 //! terminal player.
 
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 
 use crate::error::Result;
@@ -13,6 +14,10 @@ pub fn run(rt: &tokio::runtime::Runtime) -> Result<()> {
     let p = launch::gui_path()?;
     let (c, _) = rt.block_on(launch::connect())?;
     rt.block_on(c.close());
+    #[cfg(windows)]
+    return Ok(std::process::Command::new(p).spawn().map(|_| ())?);
+    #[cfg(unix)]
     let e = std::process::Command::new(p).arg0(launch::GUI_NAME).exec();
+    #[cfg(unix)]
     Err(e.into())
 }

@@ -55,8 +55,15 @@ pub fn send(text: &str, version: &str, face: &str, agent: bool) -> Result<String
         &title(version, chrono::Local::now()),
         &body(text, version, face),
     );
-    if !spawn("xdg-open", &[&url]) {
-        return Err(err("could not open the browser (xdg-open)"));
+    if !spawn(
+        if cfg!(windows) {
+            "explorer.exe"
+        } else {
+            "xdg-open"
+        },
+        &[&url],
+    ) {
+        return Err(err("could not open the browser"));
     }
     Ok("browser".into())
 }
