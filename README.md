@@ -21,6 +21,26 @@ Music-video previews need Qt 6 Multimedia. The installer adds
 `qt6-multimedia` on Omarchy and Arch Linux; install your distribution's
 Qt 6 Multimedia QML package on other Linux systems.
 
+### Windows PowerShell
+
+The terminal player runs in x86-64 Ubuntu under WSL 2. If needed, run
+`wsl --install -d Ubuntu`, then finish Ubuntu's first-run setup.
+From the repository directory in PowerShell, install the signed release once:
+
+```powershell
+wsl -d Ubuntu -u root -- apt-get update
+wsl -d Ubuntu -u root -- apt-get install -y libnss3 libasound2t64 libpulse0
+wsl -d Ubuntu --exec bash packaging/wsl-browser
+wsl -d Ubuntu --exec bash packaging/install
+```
+
+Start the terminal player or check the installed version:
+
+```powershell
+.\brumm.ps1 --tui
+.\brumm.ps1 --version
+```
+
 | TUI | GUI |
 |:---:|:---:|
 | ![brumm in the terminal](assets/tui.webp) | ![brumm as a window](assets/gui.webp) |

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# The daemon runs under systemd, outside the PowerShell launch environment.
+helpers="$HOME/.local/share/brumm/wsl-bin"
+unit="$HOME/.config/systemd/user/brumm.service.d"
+mkdir -p "$helpers" "$unit"
+cat > "$helpers/xdg-open" <<'SH'
+#!/bin/sh
+case "$1" in
+  http://*|https://*) exec /mnt/c/Windows/explorer.exe "$1" ;;
+  *) exec /usr/bin/xdg-open "$@" ;;
+esac
+SH
+chmod 755 "$helpers/xdg-open"
+cat > "$unit/windows-browser.conf" <<'UNIT'
+[Service]
+Environment="PATH=%h/.local/share/brumm/wsl-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+UNIT
+systemctl --user daemon-reload
+systemctl --user try-restart brumm.service
