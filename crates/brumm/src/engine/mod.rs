@@ -108,10 +108,14 @@ pub fn random_hex(n: usize) -> String {
 
 /// A fresh private directory under root named prefix + random.
 pub fn private_temp_dir(root: &Path, prefix: &str) -> std::io::Result<PathBuf> {
+    #[cfg(unix)]
     use std::os::unix::fs::DirBuilderExt;
     for _ in 0..10 {
         let dir = root.join(format!("{prefix}{}", random_hex(8)));
-        match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        builder.mode(0o700);
+        match builder.create(&dir) {
             Ok(()) => return Ok(dir),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
@@ -349,8 +353,20 @@ impl Engine {
             let _ = child.wait();
             let _ = exited_tx.send(true);
         });
+        #[cfg(unix)]
         let w = tokio::net::unix::pipe::Sender::from_owned_fd(our_w.into());
+        #[cfg(unix)]
         let r = tokio::net::unix::pipe::Receiver::from_owned_fd(our_r.into());
+        #[cfg(windows)]
+        let (w, r) = (
+            tokio::fs::File::from_std(std::fs::File::from(
+                std::os::windows::io::OwnedHandle::from(our_w),
+            )),
+            tokio::fs::File::from_std(std::fs::File::from(
+                std::os::windows::io::OwnedHandle::from(our_r),
+            )),
+        );
+        #[cfg(unix)]
         let (w, r) = match (w, r) {
             (Ok(w), Ok(r)) => (w, r),
             (Err(e), _) | (_, Err(e)) => {

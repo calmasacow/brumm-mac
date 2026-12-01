@@ -43,6 +43,21 @@ fn chrome_binary() -> PathBuf {
 /// The executable to launch: a hard link to chrome named "brumm-helper",
 /// so the process tree reads as brumm in ps and btop. Chrome children
 /// re-exec /proc/self/exe and inherit the name.
+#[cfg(windows)]
+pub fn path() -> PathBuf {
+    [
+        "ProgramW6432",
+        "ProgramFiles",
+        "LOCALAPPDATA",
+        "ProgramFiles(x86)",
+    ]
+    .into_iter()
+    .filter_map(std::env::var_os)
+    .map(|root| PathBuf::from(root).join("Google/Chrome/Application/chrome.exe"))
+    .find(|p| p.is_file())
+    .unwrap_or_default()
+}
+#[cfg(unix)]
 pub fn path() -> PathBuf {
     chrome_binary().with_file_name("brumm-helper")
 }
@@ -54,6 +69,15 @@ fn widevine_dir() -> PathBuf {
 }
 
 /// Installs Chrome into the cache when it is missing.
+#[cfg(windows)]
+pub async fn ensure(_: impl Fn(&str)) -> Result<()> {
+    if path().is_file() {
+        Ok(())
+    } else {
+        Err(err("install Google Chrome for Windows to enable playback"))
+    }
+}
+#[cfg(unix)]
 pub async fn ensure(progress: impl Fn(&str)) -> Result<()> {
     if !chrome_binary().exists() {
         progress("downloading Google Chrome (Widevine)…");
@@ -301,7 +325,15 @@ pub fn args() -> Vec<String> {
     .iter()
     .map(|s| s.to_string())
     .collect();
+    #[cfg(unix)]
     a.push(format!("--widevine-path={}", widevine_dir().display()));
+    #[cfg(windows)]
+    a.retain(|arg| {
+        !matches!(
+            arg.as_str(),
+            "--disable-component-update" | "--disable-background-networking"
+        )
+    });
     a.push("--headless=new".into());
     a
 }

@@ -12,7 +12,13 @@ use std::time::Duration;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+#[cfg(unix)]
 use tokio::net::UnixStream;
+#[cfg(windows)]
+use tokio::net::windows::named_pipe::NamedPipeClient as UnixStream;
+#[cfg(windows)]
+type OwnedWriteHalf = tokio::io::WriteHalf<UnixStream>;
+#[cfg(unix)]
 use tokio::net::unix::OwnedWriteHalf;
 use tokio::sync::{mpsc, oneshot};
 
@@ -413,6 +419,9 @@ impl Client {
     /// Connects to a running daemon. The receiver delivers pushed state and
     /// spectrum; it ends when the daemon goes away.
     pub async fn dial() -> Result<(Client, mpsc::Receiver<Message>)> {
+        #[cfg(windows)]
+        let conn = crate::windows_pipe::connect()?;
+        #[cfg(unix)]
         let conn = tokio::time::timeout(
             Duration::from_secs(1),
             UnixStream::connect(config::socket()),
@@ -424,7 +433,10 @@ impl Client {
 
     /// A client over conn.
     pub fn new(conn: UnixStream) -> (Client, mpsc::Receiver<Message>) {
+        #[cfg(unix)]
         let (r, w) = conn.into_split();
+        #[cfg(windows)]
+        let (r, w) = tokio::io::split(conn);
         let pending: Pending = Arc::new(Mutex::new(Some(HashMap::new())));
         let (tx, rx) = mpsc::channel(256);
         let p = pending.clone();
@@ -532,7 +544,7 @@ impl Client {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

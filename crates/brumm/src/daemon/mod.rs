@@ -18,8 +18,14 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
+use crate::windows_pipe::{Listener as UnixListener, Server as UnixStream};
 use tokio::io::{AsyncWriteExt, BufReader};
+#[cfg(unix)]
 use tokio::net::unix::OwnedWriteHalf;
+#[cfg(windows)]
+type OwnedWriteHalf = tokio::io::WriteHalf<UnixStream>;
+#[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{Notify, Semaphore};
 
@@ -28,12 +34,14 @@ use crate::config::{self, Config, Options};
 use crate::engine::{self, CdpError, Engine};
 use crate::error::{Error, Result, err};
 use crate::ipc::{self, Message, Player, Request, State};
+#[cfg(unix)]
+use crate::mpris;
 use crate::music::{
     ExplorePage, Item, KIND_ALBUM, KIND_ARTIST, KIND_PLAYLIST, KIND_SHELF, KIND_STATION, KIND_TERM,
     Shelf,
 };
 use crate::provider::Api;
-use crate::{chrome, launch, mpris};
+use crate::{chrome, launch};
 
 use library::Library;
 use resume::Resume;
@@ -162,6 +170,7 @@ struct Inner {
 
 pub struct Daemon {
     version: String,
+    #[cfg(unix)]
     mpris: OnceLock<mpris::Server>,
     session: session::SessionGate,
     inner: Mutex<Inner>,
@@ -208,6 +217,7 @@ pub async fn run(version: &str) -> Result<()> {
         },
         if authenticated { Resume::load() } else { None },
     ));
+    #[cfg(unix)]
     match mpris::Server::start(Arc::downgrade(&d)).await {
         Ok(m) => {
             let _ = d.mpris.set(m);
@@ -220,7 +230,11 @@ pub async fn run(version: &str) -> Result<()> {
     tokio::spawn(d.clone().check_updates());
     tokio::spawn(d.clone().watch_self());
 
+    #[cfg(unix)]
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    #[cfg(windows)]
+    tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = d.quitted() => {} }
+    #[cfg(unix)]
     tokio::select! {
         _ = tokio::signal::ctrl_c() => {}
         _ = term.recv() => {}
@@ -237,6 +251,7 @@ pub async fn run(version: &str) -> Result<()> {
     if let Some(e) = eng {
         e.close().await;
     }
+    #[cfg(unix)]
     if let Some(m) = d.mpris.get() {
         m.close().await;
     }
@@ -245,6 +260,11 @@ pub async fn run(version: &str) -> Result<()> {
 
 /// Claims the socket, clearing a stale one left by a crash but refusing
 /// to start next to a live daemon.
+#[cfg(windows)]
+async fn listen() -> Result<UnixListener> {
+    Ok(UnixListener::bind()?)
+}
+#[cfg(unix)]
 async fn listen() -> Result<UnixListener> {
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     // The app's cache stays private even on the first start, before a
@@ -278,7 +298,7 @@ async fn listen() -> Result<UnixListener> {
     Ok(ln)
 }
 
-async fn accept(d: Arc<Daemon>, ln: UnixListener) {
+async fn accept(d: Arc<Daemon>, #[allow(unused_mut)] mut ln: UnixListener) {
     loop {
         match ln.accept().await {
             Ok((s, _)) => {
@@ -298,6 +318,7 @@ impl Daemon {
     fn new(version: &str, lib: Library, resume: Option<Resume>) -> Daemon {
         Daemon {
             version: version.to_string(),
+            #[cfg(unix)]
             mpris: OnceLock::new(),
             session: session::SessionGate::default(),
             inner: Mutex::new(Inner {
@@ -783,6 +804,7 @@ impl Daemon {
         if started {
             self.poke(); // the spectrum loop starts
         }
+        #[cfg(unix)]
         if let Some(m) = self.mpris.get() {
             m.update(&es).await;
         }
@@ -841,7 +863,10 @@ impl Daemon {
     }
 
     async fn serve(self: Arc<Self>, s: UnixStream) {
+        #[cfg(unix)]
         let (r, w) = s.into_split();
+        #[cfg(windows)]
+        let (r, w) = tokio::io::split(s);
         let out = Arc::new(ConnOut {
             writer: tokio::sync::Mutex::new(w),
             dead: Notify::new(),
@@ -1852,7 +1877,7 @@ impl Daemon {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::config::testenv;

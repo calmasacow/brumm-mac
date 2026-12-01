@@ -2,6 +2,7 @@
 //! this build's Apple Music access runs out), and restarted into at a
 //! moment nobody hears.
 
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -162,6 +163,9 @@ impl Daemon {
 
     /// Saves where playback is — marked to continue if it was playing —
     /// and becomes the new program.
+    #[cfg(windows)]
+    pub(super) async fn restart_for_update(&self, _: bool) {}
+    #[cfg(unix)]
     pub(super) async fn restart_for_update(&self, playing: bool) {
         let me = match launch::executable() {
             Ok(p) => p,

@@ -23,12 +23,17 @@ mod httpd;
 mod ipc;
 mod launch;
 mod login;
+#[cfg(unix)]
 mod mpris;
 mod music;
+#[cfg_attr(windows, path = "windows/process.rs")]
 mod proc;
 mod provider;
 mod tui;
+#[cfg_attr(windows, path = "windows/update.rs")]
 mod update;
+#[cfg(windows)]
+mod windows_pipe;
 
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::Path;
@@ -70,6 +75,8 @@ fn main() {
                 launch::open(launch::TUI)
             }
         }
+        #[cfg(windows)]
+        "--internal-chrome-pipe" => proc::chrome_pipe().map_err(Into::into),
         "daemon" => runtime(4).block_on(daemon::run(VERSION)),
         "login" => login(),
         "setup" => {

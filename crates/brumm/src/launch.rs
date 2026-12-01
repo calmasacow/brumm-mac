@@ -2,6 +2,7 @@
 //! itself as the terminal UI or the window (GUI).
 
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -43,10 +44,16 @@ pub fn executable() -> std::io::Result<PathBuf> {
 /// Whether the installed program is no longer the one running. Release
 /// timestamps are build times, so comparing modification dates fails; the
 /// inode tells.
+#[cfg(windows)]
+pub fn binary_updated() -> bool {
+    false
+}
+#[cfg(unix)]
 pub fn binary_updated() -> bool {
     executable().is_ok_and(|p| replaced(Path::new("/proc/self/exe"), &p))
 }
 
+#[cfg(unix)]
 fn replaced(running: &Path, installed: &Path) -> bool {
     let Ok(a) = fs::metadata(running) else {
         return false;
@@ -55,6 +62,13 @@ fn replaced(running: &Path, installed: &Path) -> bool {
 }
 
 /// Finds the window: next to this brumm, else on the path.
+#[cfg(windows)]
+pub fn gui_path() -> Result<PathBuf> {
+    Err(err(
+        "the Qt window is unavailable in the Windows terminal build",
+    ))
+}
+#[cfg(unix)]
 pub fn gui_path() -> Result<PathBuf> {
     if let Ok(me) = std::env::current_exe() {
         let p = me.with_file_name(GUI_NAME);
@@ -69,6 +83,19 @@ pub fn gui_path() -> Result<PathBuf> {
 
 /// Starts the player as ui in a process of its own, apart from this one:
 /// the window, or the terminal UI in a new terminal.
+#[cfg(windows)]
+pub fn open(ui: &str) -> Result<()> {
+    use std::os::windows::process::CommandExt;
+    if ui == GUI {
+        gui_path()?;
+    }
+    Command::new(executable()?)
+        .arg("--tui")
+        .creation_flags(0x10)
+        .spawn()?;
+    Ok(())
+}
+#[cfg(unix)]
 pub fn open(ui: &str) -> Result<()> {
     let ui = if ui.is_empty() { default() } else { ui };
     let me = std::env::current_exe()?;
@@ -108,11 +135,10 @@ pub fn open(ui: &str) -> Result<()> {
 fn detach(mut cmd: Command, log: &str) -> Result<()> {
     let dir = config::cache_dir();
     fs::create_dir_all(&dir)?;
-    let f = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .mode(0o600)
-        .open(dir.join(log))?;
+    let mut opts = fs::OpenOptions::new();
+    #[cfg(unix)]
+    opts.mode(0o600);
+    let f = opts.create(true).append(true).open(dir.join(log))?;
     cmd.stdin(std::process::Stdio::null())
         .stdout(f.try_clone()?)
         .stderr(f);
@@ -133,18 +159,18 @@ pub async fn connect() -> Result<(Client, tokio::sync::mpsc::Receiver<Message>)>
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    Err(err(
-        "the brumm daemon did not start; see `journalctl --user -u brumm`",
-    ))
+    Err(err("the brumm daemon did not start; check the daemon log"))
 }
 
 /// Prefers the systemd user unit, so the daemon is supervised and logs to
 /// the journal; without it, it starts a detached daemon.
 async fn start_daemon() -> Result<()> {
+    #[cfg(unix)]
     let unit = tokio::process::Command::new("systemctl")
         .args(["--user", "start", "brumm.service"])
         .status()
         .await;
+    #[cfg(unix)]
     if unit.is_ok_and(|s| s.success()) {
         return Ok(());
     }
@@ -190,7 +216,7 @@ fn open_prototype(ui: &str, me: &Path) -> Result<()> {
     detach(command, "preview.log")
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::config::testenv;

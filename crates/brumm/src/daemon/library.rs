@@ -93,6 +93,7 @@ impl Library {
 mod tests {
     use super::*;
     use crate::config::testenv;
+    #[cfg(unix)]
     use std::os::unix::fs::MetadataExt;
 
     #[test]
@@ -151,6 +152,7 @@ mod tests {
             }],
         );
         l.save().unwrap();
+        #[cfg(unix)]
         assert_eq!(std::fs::metadata(path()).unwrap().mode() & 0o777, 0o600);
         let again = Library::load();
         assert_eq!(again.items("playlists").unwrap()[0].name, "Mix");

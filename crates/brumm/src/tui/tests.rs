@@ -607,6 +607,7 @@ fn search_box() {
 }
 
 /// Both Apple and other providers resolve pasted links behind IPC.
+#[cfg(unix)]
 #[tokio::test]
 async fn paste_opens_links() {
     let Some(_env) = testenv::isolated() else {
@@ -1510,6 +1511,7 @@ fn reduce_motion_migrates() {
 
 /// g goes over to the window, which brumm opens from then on; without one
 /// it says so and stays.
+#[cfg(unix)]
 #[test]
 fn window_key() {
     let Some(env) = testenv::isolated() else {
